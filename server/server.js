@@ -5,7 +5,11 @@ const { createClient } = require('@supabase/supabase-js');
 require('dotenv').config();
 
 // Initialize Supabase client
-const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
+const supabaseKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
+const newSupabaseClient = () => createClient(process.env.SUPABASE_URL, supabaseKey, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
+});
+const supabase = newSupabaseClient();
 
 const app = express();
 app.use(express.json());
@@ -30,7 +34,7 @@ app.post('/register', async (req, res) => {
 
     try {
         // Register user in Supabase Auth
-        const { data, error } = await supabase.auth.signUp({
+        const { data, error } = await newSupabaseClient().auth.signUp({
             email,
             password,
             options: { data: { name } } // Store additional user info
@@ -51,10 +55,10 @@ app.post('/login', async (req, res) => {
     console.log(`Received login request for email: ${email}`);
 
     try {
-        const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+        const { data, error } = await newSupabaseClient().auth.signInWithPassword({ email, password });
         if (error) throw error;
 
-        res.json({ success: true, message: 'Login successful', user: data.user });
+        res.json({ success: true, message: 'Login successful', name: data.user.user_metadata.name, accessToken: data.session.access_token });
     } catch (error) {
         console.error('Login error:', error);
         res.status(401).json({ success: false, message: 'Invalid email or password' });
@@ -64,10 +68,9 @@ app.post('/login', async (req, res) => {
 // Email verification using 6-digit code
 app.post('/verify', async (req, res) => {
     const { email, verificationCode } = req.body;
-    console.log(`Verifying email: ${email} with code: ${verificationCode}`);
 
     try {
-        const { data, error } = await supabase.auth.verifyOtp({
+        const { data, error } = await newSupabaseClient().auth.verifyOtp({
             email,
             token: verificationCode,
             type: 'signup'
@@ -78,10 +81,51 @@ app.post('/verify', async (req, res) => {
             return res.status(400).json({ success: false, message: 'Invalid verification code.' });
         }
 
-        res.json({ success: true, message: 'Email verified successfully' });
+        res.json({ success: true, message: 'Email verified successfully', name: data.user.user_metadata.name, accessToken: data.session.access_token });
     } catch (error) {
         console.error('Verification error:', error);
         res.status(500).json({ success: false, message: 'Error verifying email' });
+    }
+});
+
+// Verify the caller before reading or writing messages.
+async function requireUser(req, res, next) {
+    const authorization = req.get('Authorization') || '';
+    const token = authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
+    if (!token) return res.status(401).json({ message: 'Please log in.' });
+    try {
+        const { data, error } = await supabase.auth.getUser(token);
+        if (error || !data.user) return res.status(401).json({ message: 'Please log in again.' });
+        req.user = data.user;
+        next();
+    } catch (error) {
+        res.status(500).json({ message: 'Unable to verify your session.' });
+    }
+}
+
+app.get('/messages', requireUser, async (req, res) => {
+    try {
+        const { data, error } = await supabase.from('messages').select('*')
+            .order('created_at', { ascending: false }).limit(20);
+        if (error) throw error;
+        res.json(data);
+    } catch (error) {
+        res.status(500).json({ message: 'Could not load messages.' });
+    }
+});
+
+app.post('/messages', requireUser, async (req, res) => {
+    const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+    if (!text || text.length > 500) {
+        return res.status(400).json({ message: 'Enter a message between 1 and 500 characters.' });
+    }
+    const name = req.user.user_metadata?.name || 'User';
+    try {
+        const { data, error } = await supabase.from('messages').insert({ name, text }).select().single();
+        if (error) throw error;
+        res.status(201).json(data);
+    } catch (error) {
+        res.status(500).json({ message: 'Could not post message.' });
     }
 });
 
@@ -91,7 +135,9 @@ app.get('*', (req, res) => {
 });
 
 // Start the server
-const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => {
-    console.log(`Server running on port ${PORT}`);
-});
+if (require.main === module) {
+    const PORT = process.env.PORT || 5000;
+    app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+}
+
+module.exports = app;

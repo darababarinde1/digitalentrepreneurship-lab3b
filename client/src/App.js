@@ -19,6 +19,7 @@ function App() {
     const [message, setMessage] = useState('');
     const [isEmailSent, setIsEmailSent] = useState(false);
     const [isVerified, setIsVerified] = useState(false);
+    const [accessToken, setAccessToken] = useState('');
     
     // NEW: Added authentication mode state to toggle between register and login
     // This controls which form is displayed to the user
@@ -62,11 +63,11 @@ function App() {
         try {
             // Makes API call to login endpoint with email and password
             const response = await axios.post('/login', { email, password });
-            console.log("Login API response:", response);
             
             if (response.data.success) {
                 // NEW: Store user name from response if available
                 setName(response.data.name || 'User'); // Use name from response or default to 'User'
+                setAccessToken(response.data.accessToken);
                 setMessage('Login successful!');
                 // Skip verification for login and go straight to dashboard
                 setIsVerified(true); 
@@ -86,6 +87,8 @@ function App() {
             setMessage(response.data.message || 'Email verified successfully!');
             
             if (response.data.success) {
+                setAccessToken(response.data.accessToken);
+                setName(response.data.name || name);
                 setIsVerified(true); // Show dashboard
             }
         } catch (error) {
@@ -103,14 +106,11 @@ function App() {
         setVerificationCode('');
         setIsEmailSent(false);
         setIsVerified(false);
+        setAccessToken('');
     };
 
     // NEW: Function to toggle between register and login modes
     // This changes which form is displayed without changing page
-    const toggleAuthMode = () => {
-        setAuthMode(authMode === 'register' ? 'login' : 'register');
-        setMessage(''); // Clear any messages when switching modes
-    };
 
     // ==========================================
     // COMPONENT RENDERING FUNCTIONS
@@ -235,6 +235,7 @@ function App() {
                 <Dashboard 
                     name={name} 
                     email={email} 
+                    accessToken={accessToken}
                     onLogout={handleLogout} 
                 />
             )}
