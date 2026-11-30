@@ -149,3 +149,19 @@ button:hover {
     background: linear-gradient(135deg, #cc0000, #ff4444);
 }
 /* ADDED: Dashboard Styles Section - End */
+.message-list {
+    list-style: none;
+    padding: 0;
+    text-align: left;
+    max-height: 240px;
+    overflow-y: auto;
+}
+.message-list li {
+    border: 1px solid #ff99c8;
+    border-radius: 10px;
+    padding: 10px;
+    margin: 8px 0;
+    overflow-wrap: anywhere;
+}
+.message-list p { margin: 4px 0; white-space: pre-wrap; }
+.dashboard button:disabled { opacity: .55; cursor: not-allowed; transform: none; }
